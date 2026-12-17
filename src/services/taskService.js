@@ -2,20 +2,12 @@ import { supabase } from '@/lib/supabaseClient'
 
 const TABLE = 'tasks'
 
-export const getTasks = async (workspaceId, options = {}) => {
-  const { currentUserRole, currentUserId } = options
-
-  let query = supabase
+export const getTasks = async (workspaceId) => {
+  const { data, error } = await supabase
     .from(TABLE)
     .select('*')
     .eq('workspace_id', workspaceId)
     .order('task_order', { ascending: true })
-
-  if (currentUserRole === 'member' && currentUserId) {
-    query = query.eq('assignee_user_id', currentUserId)
-  }
-
-  const { data, error } = await query
 
   if (error) {
     console.error('getTasks error:', error)

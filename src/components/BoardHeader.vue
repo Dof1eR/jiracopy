@@ -19,10 +19,30 @@ const props = defineProps({
   filterKey: {
     type: String,
     default: 'all'
+  },
+  assigneeFilter: {
+    type: String,
+    default: 'all'
+  },
+  assigneeItems: {
+    type: Object,
+    default: () => ({ totalCount: 0, unassignedCount: 0, members: [] })
   }
 })
 
-const emit = defineEmits(['toggle-search', 'update:searchQuery', 'close-search', 'open-column-modal', 'update:sortKey', 'update:filterKey'])
+const emit = defineEmits([
+  'toggle-search',
+  'update:searchQuery',
+  'close-search',
+  'open-column-modal',
+  'update:sortKey',
+  'update:filterKey',
+  'update:assigneeFilter'
+])
+
+const toggleAssignee = (value) => {
+  emit('update:assigneeFilter', props.assigneeFilter === value ? 'all' : value)
+}
 </script>
 
 <template>
@@ -71,12 +91,55 @@ const emit = defineEmits(['toggle-search', 'update:searchQuery', 'close-search',
         </button>
       </div>
     </div>
+
+    <div
+      v-if="props.assigneeItems.members.length > 0 || props.assigneeItems.unassignedCount > 0"
+      class="assignee-bar"
+      role="group"
+      aria-label="Фильтр по исполнителям"
+    >
+      <span class="assignee-bar-label">ИСПОЛНИТЕЛИ</span>
+      <button
+        type="button"
+        class="assignee-chip"
+        :class="{ 'assignee-chip--active': props.assigneeFilter === 'all' }"
+        @click="emit('update:assigneeFilter', 'all')"
+      >
+        <span class="assignee-chip-name">Все</span>
+        <span class="assignee-chip-count">{{ props.assigneeItems.totalCount }}</span>
+      </button>
+
+      <button
+        v-for="member in props.assigneeItems.members"
+        :key="member.userId"
+        type="button"
+        class="assignee-chip"
+        :class="{ 'assignee-chip--active': props.assigneeFilter === member.userId }"
+        :title="member.email ? `${member.name} (${member.email})` : member.name"
+        @click="toggleAssignee(member.userId)"
+      >
+        <span class="assignee-chip-avatar">{{ member.initials }}</span>
+        <span class="assignee-chip-name">{{ member.name }}{{ member.isCurrentUser ? ' (вы)' : '' }}</span>
+        <span class="assignee-chip-count">{{ member.count }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="assignee-chip assignee-chip--unassigned"
+        :class="{ 'assignee-chip--active': props.assigneeFilter === 'unassigned' }"
+        @click="toggleAssignee('unassigned')"
+      >
+        <span class="assignee-chip-avatar assignee-chip-avatar--unassigned">?</span>
+        <span class="assignee-chip-name">Не назначены</span>
+        <span class="assignee-chip-count">{{ props.assigneeItems.unassignedCount }}</span>
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .main-header {
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
 
 .main-header-top {
@@ -195,6 +258,98 @@ const emit = defineEmits(['toggle-search', 'update:searchQuery', 'close-search',
 }
 
 .btn-create:hover { background: var(--accent-hover); }
+
+.assignee-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.assignee-bar-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--text-subtle);
+  margin-right: 4px;
+}
+
+.assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  max-width: 220px;
+}
+
+.assignee-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.assignee-chip--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.assignee-chip--active:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-text);
+}
+
+.assignee-chip-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: conic-gradient(#a78bfa, #60a5fa, #f472b6, #a78bfa);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.assignee-chip-avatar--unassigned {
+  background: transparent;
+  border: 1px dashed currentColor;
+  color: inherit;
+}
+
+.assignee-chip-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assignee-chip-count {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-subtle);
+  flex-shrink: 0;
+}
+
+.assignee-chip--active .assignee-chip-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-text);
+}
 
 @media (max-width: 1100px) {
   .main-header {

@@ -14,6 +14,7 @@ export const useBoardTaskActions = ({
   selectedColumnId,
   isModalOpen,
   activeWorkspaceRole,
+  canManageAssignee,
   canCreateTask,
   canDeleteTask,
   canOpenTask,
@@ -129,6 +130,7 @@ export const useBoardTaskActions = ({
     const baseUpdates = {
       status: updatedTask.status,
       column_id: nextColumnId,
+      assignee_user_id: updatedTask.assignee_user_id || null,
       comments: nextComments
     };
 
@@ -170,11 +172,11 @@ export const useBoardTaskActions = ({
       pushHistory('task_description_changed', 'Описание', previousTask.description, updatedTask.description);
       pushHistory('task_priority_changed', 'Приоритет', previousTask.priority, updatedTask.priority);
       pushHistory('task_release_changed', 'Версия релиза', previousTask.release_ver, updatedTask.release_ver);
-      pushHistory('task_assignee_changed', 'Исполнитель', previousTask.assignee_user_id, updatedTask.assignee_user_id || null);
       pushHistory('task_deadline_changed', 'Дедлайн', previousTask.deadline, updatedTask.deadline || null);
       pushHistory('task_tags_changed', 'Теги', JSON.stringify(previousTask.tags || []), JSON.stringify(updatedTask.tags || []));
     }
 
+    pushHistory('task_assignee_changed', 'Исполнитель', previousTask.assignee_user_id || null, updatedTask.assignee_user_id || null);
     pushHistory('task_status_changed', 'Статус', previousTask.status, updatedTask.status);
     pushHistory('task_column_changed', 'Колонка', previousTask.column_id, nextColumnId);
 
@@ -200,14 +202,51 @@ export const useBoardTaskActions = ({
 
     const workspaceId = workspaceStore.activeWorkspaceId;
     if (workspaceId) {
-      allTasks.value = await getTasks(workspaceId, {
-        currentUserRole: activeWorkspaceRole.value,
-        currentUserId
-      });
+      allTasks.value = await getTasks(workspaceId);
     }
 
     if (shouldClose) {
       closeModal();
+    }
+  };
+
+  const assignTask = async (taskId, nextAssigneeId) => {
+    if (!canManageAssignee.value) return;
+    const workspaceId = workspaceStore.activeWorkspaceId;
+    const currentUserId = authStore.user?.id;
+    const task = allTasks.value.find(t => t.id === taskId);
+    if (!task || !workspaceId) return;
+
+    const normalizedNext = nextAssigneeId || null;
+    const previousAssigneeId = task.assignee_user_id || null;
+    if (previousAssigneeId === normalizedNext) return;
+
+    task.assignee_user_id = normalizedNext;
+
+    const result = await updateTask(taskId, { assignee_user_id: normalizedNext });
+    if (!result) {
+      task.assignee_user_id = previousAssigneeId;
+      window.alert('Не удалось изменить исполнителя. Проверьте права доступа (RLS) для таблицы tasks в Supabase.');
+      return;
+    }
+
+    Object.assign(task, result);
+    if (selectedTask.value?.id === taskId) {
+      selectedTask.value = { ...selectedTask.value, assignee_user_id: normalizedNext };
+    }
+
+    await createTaskHistoryEntry({
+      task_id: taskId,
+      workspace_id: workspaceId,
+      actor_user_id: currentUserId,
+      action_type: 'task_assignee_changed',
+      label: 'Исполнитель',
+      previous_value: previousAssigneeId,
+      next_value: normalizedNext
+    });
+
+    if (selectedTask.value?.id === taskId) {
+      selectedTaskHistory.value = await getTaskHistory(taskId);
     }
   };
 
@@ -290,6 +329,7 @@ export const useBoardTaskActions = ({
     openTask,
     closeModal,
     updateTaskLocal,
+    assignTask,
     showDeleteTaskConfirm,
     performDeleteTask,
     deleteTaskFromBoard

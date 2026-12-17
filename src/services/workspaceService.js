@@ -2,32 +2,12 @@ import { supabase } from '@/lib/supabaseClient'
 
 const rolePriority = { owner: 3, admin: 2, member: 1 }
 
-const workspaceIdentity = (workspace) => {
-  const slug = workspace.slug?.trim().toLowerCase()
-  if (slug) return `slug:${slug}`
-
-  const name = workspace.name?.trim().toLowerCase()
-  return name ? `name:${name}` : `id:${workspace.id}`
-}
-
-const pickPreferredWorkspace = (currentWorkspace, nextWorkspace) => {
-  if (!currentWorkspace) return nextWorkspace
-
-  const currentRolePriority = rolePriority[currentWorkspace.role] ?? 0
-  const nextRolePriority = rolePriority[nextWorkspace.role] ?? 0
-
-  if (nextRolePriority !== currentRolePriority) {
-    return nextRolePriority > currentRolePriority ? nextWorkspace : currentWorkspace
-  }
-
-  const currentCreatedAt = new Date(currentWorkspace.created_at || 0).getTime()
-  const nextCreatedAt = new Date(nextWorkspace.created_at || 0).getTime()
-
-  return nextCreatedAt < currentCreatedAt ? nextWorkspace : currentWorkspace
-}
-
-// сортировка на запрос воркспейсов из бд, чтобы не было повторов
+// запрос воркспейсов текущего пользователя без дублирования по id
 export const getWorkspaces = async () => {
+  const { data: currentUserData } = await supabase.auth.getUser()
+  const userId = currentUserData.user?.id
+  if (!userId) return []
+
   const { data, error } = await supabase
     .from('workspace_members')
     .select(`
@@ -39,6 +19,7 @@ export const getWorkspaces = async () => {
         created_at
       )
     `)
+    .eq('user_id', userId)
 
   if (error) {
     console.error('getWorkspaces error:', error)
@@ -46,7 +27,6 @@ export const getWorkspaces = async () => {
   }
 
   const uniqueWorkspaces = new Map()
-  const uniqueWorkspaceIdentities = new Map()
 
   for (const row of data || []) {
     if (!row.workspace?.id) continue
@@ -67,15 +47,7 @@ export const getWorkspaces = async () => {
     }
   }
 
-  for (const workspace of uniqueWorkspaces.values()) {
-    const identity = workspaceIdentity(workspace)
-    uniqueWorkspaceIdentities.set(
-      identity,
-      pickPreferredWorkspace(uniqueWorkspaceIdentities.get(identity), workspace)
-    )
-  }
-
-  return [...uniqueWorkspaceIdentities.values()]
+  return [...uniqueWorkspaces.values()]
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
 }
 

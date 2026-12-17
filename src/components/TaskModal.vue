@@ -74,6 +74,28 @@ import { useAuthStore } from '../stores/authStore'
 
 const authStore = useAuthStore()
 
+const canAssignToMe = computed(() =>
+  props.canManageAssignee && !!authStore.user?.id && assigneeUserId.value !== authStore.user.id
+)
+
+const assignToMe = () => {
+  if (!canAssignToMe.value) return
+  assigneeUserId.value = authStore.user.id
+}
+
+const memberNameById = (userId) => {
+  if (!userId) return 'Не назначен'
+  const member = props.members.find(m => m.user_id === userId)
+  if (!member) return userId
+  return member.profile?.name || member.profile?.email || userId
+}
+
+const formatHistoryMeta = (entry) => {
+  const actor = entry.actor_user_id ? memberNameById(entry.actor_user_id) : ''
+  const when = timeAgo(entry.created_at)
+  return actor && actor !== 'Не назначен' ? actor + ' · ' + when : when
+}
+
 const userInitials = () => {
   const name = authStore.user?.name || ''
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
@@ -292,7 +314,12 @@ const handleOverlayMouseUp = (event) => {
       </div>
 
       <div class="field-group">
-        <label class="field-label">ИСПОЛНИТЕЛЬ</label>
+        <div class="field-label-row">
+          <label class="field-label">ИСПОЛНИТЕЛЬ</label>
+          <button v-if="canAssignToMe" type="button" class="assign-me-btn" @click="assignToMe">
+            Назначить мне
+          </button>
+        </div>
         <select class="field-select" v-model="assigneeUserId" :disabled="!props.canManageAssignee">
           <option :value="null">Не назначен</option>
           <option v-for="member in assigneeOptions" :key="member.userId" :value="member.userId">
@@ -404,9 +431,14 @@ const handleOverlayMouseUp = (event) => {
             <div v-if="props.historyItems.length" class="history-list">
               <div v-for="entry in props.historyItems" :key="entry.id" class="history-item">
                 <div class="history-item-label">{{ entry.label || entry.action_type }}</div>
-                <div class="history-item-meta">{{ timeAgo(entry.created_at) }}</div>
+                <div class="history-item-meta">{{ formatHistoryMeta(entry) }}</div>
                 <div class="history-item-value">
-                  <template v-if="entry.previous_value || entry.next_value">
+                  <template v-if="entry.action_type === 'task_assignee_changed'">
+                    <span class="history-item-prev">{{ memberNameById(entry.previous_value) }}</span>
+                    <span class="history-item-arrow">→</span>
+                    <span class="history-item-next">{{ memberNameById(entry.next_value) }}</span>
+                  </template>
+                  <template v-else-if="entry.previous_value || entry.next_value">
                     <span v-if="entry.previous_value" class="history-item-prev">{{ entry.previous_value }}</span>
                     <span v-if="entry.previous_value || entry.next_value" class="history-item-arrow">→</span>
                     <span v-if="entry.next_value" class="history-item-next">{{ entry.next_value }}</span>
@@ -432,7 +464,12 @@ const handleOverlayMouseUp = (event) => {
             </div>
           </div>
           <div class="meta-group">
-            <div class="meta-label">ИСПОЛНИТЕЛЬ</div>
+            <div class="meta-label-row">
+              <div class="meta-label">ИСПОЛНИТЕЛЬ</div>
+              <button v-if="canAssignToMe" type="button" class="assign-me-btn" @click="assignToMe">
+                Назначить мне
+              </button>
+            </div>
             <select class="meta-select" v-model="assigneeUserId" :disabled="!props.canManageAssignee">
               <option :value="null">Не назначен</option>
               <option v-for="member in assigneeOptions" :key="member.userId" :value="member.userId">
@@ -531,6 +568,12 @@ const handleOverlayMouseUp = (event) => {
 .field-group--half { flex: 1; }
 .field-row { display: flex; gap: 16px; margin-bottom: 16px; }
 .field-label { display: block; font-size: 10px; font-weight: 500; letter-spacing: 0.07em; color: var(--text-subtle); margin-bottom: 6px; }
+.field-label-row,
+.meta-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.field-label-row .field-label,
+.meta-label-row .meta-label { margin-bottom: 0; }
+.assign-me-btn { background: none; border: none; padding: 0; font-size: 11px; font-family: inherit; color: var(--info); cursor: pointer; }
+.assign-me-btn:hover { text-decoration: underline; }
 
 .field-input, .field-select, .field-textarea {
   width: 100%; padding: 9px 12px;

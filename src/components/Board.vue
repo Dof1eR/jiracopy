@@ -36,6 +36,7 @@ const allTasks = ref([]);
 const loading = ref(true);
 const sortKey = ref('order');
 const filterKey = ref('all');
+const assigneeFilter = ref('all');
 
 // Поиск
 const searchQuery = ref('');
@@ -88,6 +89,7 @@ watch(() => authStore.user?.id, async (newUserId, oldUserId) => {
 
 watch(() => workspaceStore.activeWorkspaceId, async (newWorkspaceId, oldWorkspaceId) => {
     if (newWorkspaceId === oldWorkspaceId) return;
+    assigneeFilter.value = 'all';
     loading.value = true;
     await loadBoardData();
 });
@@ -106,8 +108,7 @@ const { loadBoardData, cleanupBoardData } = useBoardData({
     allTasks,
     loading,
     authStore,
-    workspaceStore,
-    activeWorkspaceRole
+    workspaceStore
 });
 
 const handleLogout = async () => {
@@ -135,14 +136,63 @@ const {
     sortKey
 });
 
+const setAssigneeFilter = (nextValue) => {
+    assigneeFilter.value = nextValue;
+    if (nextValue !== 'all' && filterKey.value === 'mine') {
+        filterKey.value = 'all';
+    }
+};
+
+const setFilterKey = (nextValue) => {
+    filterKey.value = nextValue;
+    if (nextValue === 'mine') {
+        assigneeFilter.value = 'all';
+    }
+};
+
+const assigneeItems = computed(() => {
+    const counts = new Map();
+    let unassignedCount = 0;
+
+    for (const task of allTasks.value) {
+        if (!task.assignee_user_id) {
+            unassignedCount += 1;
+        } else {
+            counts.set(task.assignee_user_id, (counts.get(task.assignee_user_id) || 0) + 1);
+        }
+    }
+
+    const currentUserId = authStore.user?.id;
+    const members = workspaceStore.members
+        .map(member => ({
+            userId: member.user_id,
+            name: member.profile?.name || member.profile?.email || member.user_id,
+            email: member.profile?.email || '',
+            initials: assigneeInitials({ assignee_user_id: member.user_id }),
+            count: counts.get(member.user_id) || 0,
+            isCurrentUser: member.user_id === currentUserId
+        }))
+        .sort((a, b) => Number(b.isCurrentUser) - Number(a.isCurrentUser) || b.count - a.count || a.name.localeCompare(b.name, 'ru'));
+
+    return {
+        totalCount: allTasks.value.length,
+        unassignedCount,
+        members
+    };
+});
+
 // Группировка задач по колонкам
 const visibleTasks = computed(() => {
     const currentUserId = authStore.user?.id;
-    const roleScopedTasks = activeWorkspaceRole.value !== 'member'
-        ? allTasks.value
-        : allTasks.value.filter(task => task.assignee_user_id === currentUserId);
 
-    return roleScopedTasks.filter(task => {
+    return allTasks.value.filter(task => {
+        if (assigneeFilter.value === 'unassigned' && task.assignee_user_id) {
+            return false;
+        }
+        if (assigneeFilter.value !== 'all' && assigneeFilter.value !== 'unassigned' && task.assignee_user_id !== assigneeFilter.value) {
+            return false;
+        }
+
         switch (filterKey.value) {
             case 'mine':
                 return task.assignee_user_id === currentUserId;
@@ -168,9 +218,7 @@ const groupedTasks = computed(() => {
 });
 
 const filteredColumns = computed(() => {
-    const sourceColumns = activeWorkspaceRole.value === 'member'
-        ? groupedTasks.value.filter(col => col.tasks.length > 0)
-        : groupedTasks.value;
+    const sourceColumns = groupedTasks.value;
 
     if (!searchQuery.value.trim()) return sourceColumns;
     const q = searchQuery.value.toLowerCase();
@@ -178,13 +226,14 @@ const filteredColumns = computed(() => {
         ...col,
         tasks: col.tasks.filter(t =>
             t.title.toLowerCase().includes(q) ||
-            (t.description || '').toLowerCase().includes(q)
+            (t.description || '').toLowerCase().includes(q) ||
+            assigneeLabel(t).toLowerCase().includes(q)
         )
-    })).filter(col => activeWorkspaceRole.value !== 'member' || col.tasks.length > 0);
+    }));
 });
 
 const canManageWorkspace = computed(() => ['owner', 'admin'].includes(activeWorkspaceRole.value));
-const canManageAssignee = computed(() => ['owner', 'admin'].includes(activeWorkspaceRole.value));
+const canManageAssignee = computed(() => ['owner', 'admin', 'member'].includes(activeWorkspaceRole.value));
 const canCreateTask = computed(() => ['owner', 'admin'].includes(activeWorkspaceRole.value));
 const canDeleteTask = computed(() => ['owner', 'admin'].includes(activeWorkspaceRole.value));
 const canDeleteColumn = computed(() => ['owner', 'admin'].includes(activeWorkspaceRole.value));
@@ -233,6 +282,7 @@ const {
     openTask,
     closeModal,
     updateTaskLocal,
+    assignTask,
     showDeleteTaskConfirm,
     deleteTaskFromBoard
 } = useBoardTaskActions({
@@ -248,6 +298,7 @@ const {
     selectedColumnId,
     isModalOpen,
     activeWorkspaceRole,
+    canManageAssignee,
     canCreateTask,
     canDeleteTask,
     canOpenTask,
@@ -376,10 +427,13 @@ const {
             :can-create-column="canDeleteColumn"
             :sort-key="sortKey"
             :filter-key="filterKey"
+            :assignee-filter="assigneeFilter"
+            :assignee-items="assigneeItems"
             @toggle-search="isSearchOpen = !isSearchOpen"
             @update:search-query="searchQuery = $event"
             @update:sort-key="sortKey = $event"
-            @update:filter-key="filterKey = $event"
+            @update:filter-key="setFilterKey"
+            @update:assignee-filter="setAssigneeFilter"
             @close-search="closeSearch"
             @open-column-modal="isColumnModalOpen = true"
         />
@@ -397,6 +451,8 @@ const {
                     :can-manage-columns="canDeleteColumn"
                     :can-create-task="canCreateTask"
                     :can-delete-task="canDeleteTask"
+                    :can-manage-assignee="canManageAssignee"
+                    :members="workspaceStore.members"
                     :is-column-dragging="draggedColumn?.id === column.id"
                     :is-drag-over-left="shouldShowColumnDropLeft(column)"
                     :is-drag-over-right="shouldShowColumnDropRight(column)"
@@ -435,6 +491,7 @@ const {
                     @task-list-drag-leave="handleTaskListDragLeave"
                     @task-drop="handleTaskDrop"
                     @open-task="openTask"
+                    @assign-task="assignTask"
                 />
             </div>
         </div>

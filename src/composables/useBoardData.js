@@ -27,7 +27,7 @@ const attachTasksToColumns = (columns, tasks) => columns.map(col => ({
     })
 }));
 
-export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceStore, activeWorkspaceRole }) => {
+export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceStore }) => {
   let taskChannel = null;
 
   const ensureWorkspaceColumns = async (workspaceId, userId) => {
@@ -50,7 +50,7 @@ export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceS
     columns.value = workspaceColumns;
   };
 
-  const subscribeToWorkspaceTasks = (workspaceId, userId) => {
+  const subscribeToWorkspaceTasks = (workspaceId) => {
     if (taskChannel) {
       taskChannel.unsubscribe();
     }
@@ -58,31 +58,22 @@ export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceS
     taskChannel = subscribeToTasks(workspaceId, (payload) => {
       console.log('Realtime event:', payload.eventType, payload);
       if (payload.eventType === 'INSERT' && payload.new?.id) {
-        const shouldInclude = activeWorkspaceRole.value !== 'member' || payload.new.assignee_user_id === userId;
-        if (shouldInclude) {
+        if (!allTasks.value.some(t => t.id === payload.new.id)) {
           allTasks.value.push(payload.new);
           sortTasksByOrder(allTasks.value);
         }
       } else if (payload.eventType === 'UPDATE' && payload.new?.id) {
         const idx = allTasks.value.findIndex(t => t.id === payload.new.id);
-        const shouldInclude = activeWorkspaceRole.value !== 'member' || payload.new.assignee_user_id === userId;
-
-        if (idx !== -1 && shouldInclude) {
+        if (idx !== -1) {
           allTasks.value[idx] = payload.new;
-          sortTasksByOrder(allTasks.value);
-        } else if (idx !== -1 && !shouldInclude) {
-          allTasks.value.splice(idx, 1);
-        } else if (idx === -1 && shouldInclude) {
+        } else {
           allTasks.value.push(payload.new);
-          sortTasksByOrder(allTasks.value);
         }
+        sortTasksByOrder(allTasks.value);
       } else if (payload.eventType === 'DELETE' && payload.old?.id) {
         allTasks.value = allTasks.value.filter(t => t.id !== payload.old.id);
       } else { // фолбек на всякий
-        getTasks(workspaceId, {
-          currentUserRole: activeWorkspaceRole.value,
-          currentUserId: userId
-        }).then(tasks => {
+        getTasks(workspaceId).then(tasks => {
           allTasks.value = tasks;
           sortTasksByOrder(allTasks.value);
         });
@@ -104,10 +95,7 @@ export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceS
     }
 
     await ensureWorkspaceColumns(workspaceId, userId);
-    allTasks.value = await getTasks(workspaceId, {
-      currentUserRole: activeWorkspaceRole.value,
-      currentUserId: userId
-    });
+    allTasks.value = await getTasks(workspaceId);
     sortTasksByOrder(allTasks.value);
 
     columns.value = attachTasksToColumns(columns.value, allTasks.value);
@@ -124,7 +112,7 @@ export const useBoardData = ({ columns, allTasks, loading, authStore, workspaceS
       }
     }
 
-    subscribeToWorkspaceTasks(workspaceId, userId);
+    subscribeToWorkspaceTasks(workspaceId);
     loading.value = false;
   };
 

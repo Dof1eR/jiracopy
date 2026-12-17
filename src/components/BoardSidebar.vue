@@ -85,7 +85,7 @@ const displayInitials = computed(() => {
           :key="workspace.id"
           :value="workspace.id"
         >
-          {{ workspace.name }}
+          {{ workspace.name }} ({{ workspace.role }})
         </option>
       </select>
 
@@ -103,7 +103,7 @@ const displayInitials = computed(() => {
         <button v-if="props.canManageWorkspace" class="workspace-create-btn" @click="emit('create-workspace')">
           + Новый workspace
         </button>
-        <button v-if="props.canManageWorkspace" class="workspace-secondary-btn" @click="emit('manage-members')">
+        <button v-if="props.activeWorkspaceId" class="workspace-secondary-btn" @click="emit('manage-members')">
           Участники
         </button>
         <button v-if="props.canManageWorkspace" class="workspace-danger-btn" @click="emit('delete-workspace')">

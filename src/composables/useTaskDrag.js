@@ -23,10 +23,6 @@ export const useTaskDrag = ({ columns, allTasks, authStore, activeWorkspaceRole,
   };
 
   const handleTaskDragStart = (event, task, columnId) => {
-    if (activeWorkspaceRole.value === 'member' && task.assignee_user_id !== authStore.user?.id) {
-      event.preventDefault();
-      return;
-    }
     event.stopPropagation();
     draggedTask.value = task;
     draggedTaskColumnId.value = columnId;
@@ -85,7 +81,6 @@ export const useTaskDrag = ({ columns, allTasks, authStore, activeWorkspaceRole,
     if (!draggedTask.value) return;
     event.preventDefault();
     event.stopPropagation();
-    if (activeWorkspaceRole.value === 'member' && draggedTask.value.assignee_user_id !== authStore.user?.id) return;
 
     const fromColumnId = draggedTaskColumnId.value;
     const movedId = draggedTask.value.id;

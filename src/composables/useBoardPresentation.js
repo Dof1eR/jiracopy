@@ -25,8 +25,12 @@ export const useBoardPresentation = ({ authStore, workspaceStore, activeWorkspac
     switch (sortKey.value) {
       case 'priority_desc':
         return (priorityWeight[b.priority] ?? 0) - (priorityWeight[a.priority] ?? 0);
-      case 'assignee_asc':
-        return String(a.assignee_user_id || '').localeCompare(String(b.assignee_user_id || ''));
+      case 'assignee_asc': {
+        const hasA = Boolean(a.assignee_user_id);
+        const hasB = Boolean(b.assignee_user_id);
+        if (hasA !== hasB) return hasA ? -1 : 1;
+        return assigneeLabel(a).localeCompare(assigneeLabel(b), 'ru');
+      }
       case 'deadline_asc': {
         const aTime = a.deadline ? new Date(a.deadline).getTime() : Number.MAX_SAFE_INTEGER;
         const bTime = b.deadline ? new Date(b.deadline).getTime() : Number.MAX_SAFE_INTEGER;
@@ -76,22 +80,24 @@ export const useBoardPresentation = ({ authStore, workspaceStore, activeWorkspac
   const statusClass = (s) => ({ 'К выполнению': 'badge--todo', 'В работе': 'badge--inprogress', 'На проверке': 'badge--review', 'Готово': 'badge--done' }[s] || '');
 
   const assigneeLabel = (task) => {
+    if (!task?.assignee_user_id) return 'Не назначен';
     const member = workspaceStore.members.find(m => m.user_id === task.assignee_user_id);
-    if (!member) return 'Не назначен';
+    if (!member) return 'Неизвестный участник';
     return member.profile?.name || member.profile?.email || member.user_id;
   };
 
   const assigneeInitials = (task) => {
+    if (!task?.assignee_user_id) return '';
     const member = workspaceStore.members.find(m => m.user_id === task.assignee_user_id);
-    if (!member) return '';
+    if (!member) return '?';
     const name = member.profile?.name || '';
     if (name) {
-      return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+      return name.split(/\s+/).filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 2);
     }
-    return member.profile?.email?.slice(0, 2).toUpperCase() || '';
+    return member.profile?.email?.slice(0, 2).toUpperCase() || '?';
   };
 
-  const canOpenTask = (task) => activeWorkspaceRole.value !== 'member' || task.assignee_user_id === authStore.user?.id;
+  const canOpenTask = () => true;
 
   return {
     deadlineState,

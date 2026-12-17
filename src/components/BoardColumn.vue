@@ -20,6 +20,14 @@ const props = defineProps({
     type: Boolean,
     default: true
   },
+  canManageAssignee: {
+    type: Boolean,
+    default: false
+  },
+  members: {
+    type: Array,
+    default: () => []
+  },
   isColumnDragging: {
     type: Boolean,
     default: false
@@ -117,7 +125,8 @@ const emit = defineEmits([
   'task-list-drag-leave',
   'task-drop',
   'open-task',
-  'delete-task'
+  'delete-task',
+  'assign-task'
 ])
 
 // Обработчики перетаскивания колонки
@@ -258,9 +267,46 @@ const onColumnDrop = (event) => {
           </template>
 
           <div class="task-card-footer">
-            <div class="task-card-assignee">
-              <span v-if="task.assignee_user_id" class="task-card-assignee-label">{{ props.assigneeLabel(task) }}</span>
-              <div class="task-card-avatar">{{ props.assigneeInitials(task) || props.userInitials }}</div>
+            <div
+              class="task-card-assignee"
+              :class="{ 'task-card-assignee--unassigned': !task.assignee_user_id }"
+              @click.stop
+              @dragstart.stop.prevent
+            >
+              <div
+                class="task-card-avatar"
+                :class="{ 'task-card-avatar--unassigned': !task.assignee_user_id }"
+                :title="props.assigneeLabel(task)"
+              >
+                {{ task.assignee_user_id ? props.assigneeInitials(task) : '?' }}
+              </div>
+              <select
+                v-if="props.canManageAssignee"
+                class="task-card-assignee-select"
+                :value="task.assignee_user_id || ''"
+                :title="props.assigneeLabel(task)"
+                aria-label="Исполнитель задачи"
+                @mousedown.stop
+                @change="emit('assign-task', task.id, $event.target.value || null)"
+              >
+                <option value="">Не назначен</option>
+                <option
+                  v-if="task.assignee_user_id && !props.members.some(m => m.user_id === task.assignee_user_id)"
+                  :value="task.assignee_user_id"
+                >
+                  {{ props.assigneeLabel(task) }}
+                </option>
+                <option
+                  v-for="member in props.members"
+                  :key="member.user_id"
+                  :value="member.user_id"
+                >
+                  {{ member.profile?.name || member.profile?.email || member.user_id }}
+                </option>
+              </select>
+              <span v-else class="task-card-assignee-label" :title="props.assigneeLabel(task)">
+                {{ props.assigneeLabel(task) }}
+              </span>
             </div>
           </div>
         </div>
@@ -584,15 +630,50 @@ const onColumnDrop = (event) => {
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .task-card-assignee-label {
-  max-width: 56px;
-  font-size: 9px;
-  color: var(--text-subtle);
+  max-width: 160px;
+  font-size: 11px;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.task-card-assignee--unassigned .task-card-assignee-label,
+.task-card-assignee--unassigned .task-card-assignee-select {
+  color: var(--text-subtle);
+}
+
+.task-card-assignee-select {
+  max-width: 170px;
+  min-width: 0;
+  padding: 2px 18px 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  text-overflow: ellipsis;
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  background-size: 11px;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.task-card-assignee-select:hover,
+.task-card-assignee-select:focus {
+  border-color: var(--border);
+  background-color: var(--surface-soft);
+  color: var(--text);
 }
 
 .task-card-avatar {
@@ -607,6 +688,13 @@ const onColumnDrop = (event) => {
   font-size: 8px;
   font-weight: 500;
   color: white;
+}
+
+.task-card-avatar--unassigned {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-subtle);
+  font-size: 10px;
 }
 
 .task-card-badges {

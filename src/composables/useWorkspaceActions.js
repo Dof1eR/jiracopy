@@ -47,7 +47,7 @@ export const useWorkspaceActions = ({
   };
 
   const openWorkspaceMembersModal = () => {
-    if (!canManageWorkspace.value) return;
+    if (!workspaceStore.activeWorkspaceId) return;
     isWorkspaceMembersModalOpen.value = true;
   };
 
