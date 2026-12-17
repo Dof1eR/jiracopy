@@ -1,6 +1,9 @@
 import { ref } from 'vue';
+import { broadcastBoardEvent } from '@/services/boardRealtimeService';
 
-export const useTaskDrag = ({ columns, allTasks, authStore, activeWorkspaceRole, updateTask }) => {
+const KNOWN_STATUSES = new Set(['К выполнению', 'В работе', 'На проверке', 'Готово']);
+
+export const useTaskDrag = ({ columns, allTasks, workspaceStore, updateTask }) => {
   const draggedTask = ref(null);
   const draggedTaskColumnId = ref(null);
   const dragOverTaskId = ref(null);
@@ -115,6 +118,10 @@ export const useTaskDrag = ({ columns, allTasks, authStore, activeWorkspaceRole,
       toCol.tasks.push(movedTaskData);
     }
 
+    if (fromColumnId !== toColumnId && KNOWN_STATUSES.has(toCol.title)) {
+      movedTaskData.status = toCol.title;
+    }
+
     for (let i = 0; i < toCol.tasks.length; i++) {
       toCol.tasks[i].task_order = (i + 1) * 100;
       toCol.tasks[i].column_id = toColumnId;
@@ -136,19 +143,29 @@ export const useTaskDrag = ({ columns, allTasks, authStore, activeWorkspaceRole,
     allTasks.value = newAllTasks;
 
     setTimeout(async () => {
+      const syncedTasks = [];
       for (const task of toCol.tasks) {
-        await updateTask(task.id, {
+        const updates = {
           task_order: task.task_order,
           column_id: toColumnId
-        });
+        };
+        if (task.id === movedId && fromColumnId !== toColumnId && KNOWN_STATUSES.has(toCol.title)) {
+          updates.status = toCol.title;
+        }
+        const updated = await updateTask(task.id, updates);
+        if (updated) syncedTasks.push(updated);
       }
       if (fromColumnId !== toColumnId) {
         for (const task of fromCol.tasks) {
-          await updateTask(task.id, {
+          const updated = await updateTask(task.id, {
             task_order: task.task_order,
             column_id: fromColumnId
           });
+          if (updated) syncedTasks.push(updated);
         }
+      }
+      if (syncedTasks.length && workspaceStore?.activeWorkspaceId) {
+        await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'tasks:synced', { tasks: syncedTasks });
       }
     }, 0);
 

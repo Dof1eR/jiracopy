@@ -54,6 +54,7 @@ npm run task -- list --json
 npm run task -- create --title "Починить форму входа" --status "В работе" --priority "Высокий" --assignee "Иван"
 npm run task -- status <task_id> "На проверке"
 npm run task -- assign <task_id> "Анна"
+npm run task -- delete <task_id>
 ```
 
 Поддерживаются алиасы статусов (`todo`, `in_progress`, `review`, `done`) и приоритетов (`low`, `medium`, `high`, `critical`), а также флаг `--json`.

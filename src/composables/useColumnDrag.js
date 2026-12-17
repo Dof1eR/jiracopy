@@ -1,6 +1,7 @@
 import { ref } from 'vue';
+import { broadcastBoardEvent } from '@/services/boardRealtimeService';
 
-export const useColumnDrag = ({ columns, filteredColumns, updateColumn }) => {
+export const useColumnDrag = ({ columns, filteredColumns, workspaceStore, updateColumn }) => {
   const draggedColumn = ref(null);
   const dragOverColumnId = ref(null);
   const dragStartColumnId = ref(null);
@@ -50,10 +51,19 @@ export const useColumnDrag = ({ columns, filteredColumns, updateColumn }) => {
   const persistColumnOrder = async () => {
     if (!columnOrderDirty.value) return;
 
-    await Promise.all(columns.value.map((column, index) =>
-      updateColumn(column.id, { column_order: (index + 1) * 100 })
+    const reordered = columns.value.map((column, index) => ({
+      id: column.id,
+      column_order: (index + 1) * 100
+    }));
+
+    await Promise.all(reordered.map(item =>
+      updateColumn(item.id, { column_order: item.column_order })
     ));
     columnOrderDirty.value = false;
+
+    if (workspaceStore?.activeWorkspaceId) {
+      await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'columns:reordered', { columns: reordered });
+    }
   };
 
   const shouldShowColumnDropLeft = (column) => {

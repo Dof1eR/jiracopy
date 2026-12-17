@@ -27,6 +27,10 @@ const props = defineProps({
   assigneeItems: {
     type: Object,
     default: () => ({ totalCount: 0, unassignedCount: 0, members: [] })
+  },
+  realtimeStatus: {
+    type: String,
+    default: 'disconnected'
   }
 })
 
@@ -47,7 +51,17 @@ const toggleAssignee = (value) => {
 
 <template>
   <div class="main-header">
-    <div class="main-header-top">МОЙ ПРОЕКТ</div>
+    <div class="main-header-top">
+      <span>МОЙ ПРОЕКТ</span>
+      <span
+        class="realtime-pill"
+        :class="`realtime-pill--${props.realtimeStatus}`"
+        :title="props.realtimeStatus === 'connected' ? 'WebSocket подключён: изменения обновляются в реальном времени' : 'Подключение к WebSocket...'"
+      >
+        <span class="realtime-dot"></span>
+        {{ props.realtimeStatus === 'connected' ? 'Live' : props.realtimeStatus === 'connecting' ? 'Подключение...' : 'Офлайн' }}
+      </span>
+    </div>
     <div class="main-header-row">
       <h1 class="main-title">Доска задач</h1>
       <div class="main-actions">
@@ -143,11 +157,47 @@ const toggleAssignee = (value) => {
 }
 
 .main-header-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
   color: var(--text-subtle);
   margin-bottom: 6px;
+}
+
+.realtime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text-subtle);
+}
+
+.realtime-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.realtime-pill--connected {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: transparent;
+}
+
+.realtime-pill--connecting {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: transparent;
 }
 
 .main-header-row {

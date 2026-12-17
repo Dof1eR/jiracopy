@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
+import { ref, watch, computed, nextTick, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   task: Object,
@@ -37,6 +37,7 @@ const selectedTags = ref([])
 const isSaving = ref(false)
 const lastSaved = ref(null)
 let saveTimeout = null
+let isSyncingFromProps = false
 
 const priorities = ['Низкий', 'Средний', 'Высокий', 'Критический']
 const statuses = ['К выполнению', 'В работе', 'На проверке', 'Готово']
@@ -118,7 +119,7 @@ const timeAgo = (iso) => {
 
 // Функция автосохранения
 const autoSave = () => {
-  if (!isEditMode.value) return
+  if (!isEditMode.value || isSyncingFromProps) return
   
   if (saveTimeout) clearTimeout(saveTimeout)
   
@@ -235,6 +236,7 @@ onUnmounted(() => {
 })
 
 watch(() => props.task, (t) => {
+  isSyncingFromProps = true
   title.value = t?.title || ''
   description.value = t?.description || ''
   priority.value = t?.priority || 'Средний'
@@ -245,6 +247,9 @@ watch(() => props.task, (t) => {
   selectedTags.value = Array.isArray(t?.tags) ? [...t.tags] : []
   subtasks.value = t?.subtasks ? JSON.parse(JSON.stringify(t.subtasks)) : []
   comments.value = t?.comments ? JSON.parse(JSON.stringify(t.comments)) : []
+  nextTick(() => {
+    isSyncingFromProps = false
+  })
 }, { immediate: true })
 
 watch([title, description, priority, status, releaseVer, assigneeUserId, selectedTags, subtasks, comments], () => {

@@ -12,6 +12,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { deleteTask, updateTask } from '@/services/taskService';
 import { createColumn as createBoardColumn, updateColumn, deleteColumn as deleteBoardColumn } from '@/services/columnService';
+import { broadcastBoardEvent } from '@/services/boardRealtimeService';
 import { useBoardPresentation } from '@/composables/useBoardPresentation';
 import { useBoardData } from '@/composables/useBoardData';
 import { useBoardTaskActions } from '@/composables/useBoardTaskActions';
@@ -103,12 +104,15 @@ const activeWorkspaceRole = computed(() => {
     return currentWorkspace?.role || '';
 });
 
-const { loadBoardData, cleanupBoardData } = useBoardData({
+const { realtimeStatus, loadBoardData, cleanupBoardData } = useBoardData({
     columns,
     allTasks,
     loading,
     authStore,
-    workspaceStore
+    workspaceStore,
+    selectedTask,
+    selectedTaskHistory,
+    onSelectedTaskDeleted: () => closeModal()
 });
 
 const handleLogout = async () => {
@@ -252,6 +256,7 @@ const {
 } = useColumnDrag({
     columns,
     filteredColumns,
+    workspaceStore,
     updateColumn
 });
 
@@ -270,8 +275,7 @@ const {
 } = useTaskDrag({
     columns,
     allTasks,
-    authStore,
-    activeWorkspaceRole,
+    workspaceStore,
     updateTask
 });
 
@@ -330,6 +334,7 @@ const addColumn = async (columnTitle) => {
             tasks: allTasks.value.filter(t => t.column_id === col.id)
         }));
         columns.value = newColumns;
+        await broadcastBoardEvent(workspaceId, 'column:created', { column: createdColumn });
     }
 };
 
@@ -355,6 +360,7 @@ const deleteColumn = async (columnId) => {
     if (success) {
         allTasks.value = allTasks.value.filter(t => t.column_id !== columnId);
         columns.value = columns.value.filter(c => c.id !== columnId);
+        await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'column:deleted', { columnId });
     }
     showConfirmModal.value = false;
     }
@@ -374,6 +380,7 @@ const commitEditColumnTitle = async (column) => {
         const updatedColumn = await updateColumn(column.id, { title: nextTitle });
         if (updatedColumn) {
             column.title = updatedColumn.title;
+            await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'column:updated', { column: updatedColumn });
         }
     }
     editingColumnId.value = null;
@@ -429,6 +436,7 @@ const {
             :filter-key="filterKey"
             :assignee-filter="assigneeFilter"
             :assignee-items="assigneeItems"
+            :realtime-status="realtimeStatus"
             @toggle-search="isSearchOpen = !isSearchOpen"
             @update:search-query="searchQuery = $event"
             @update:sort-key="sortKey = $event"

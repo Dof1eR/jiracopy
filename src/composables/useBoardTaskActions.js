@@ -1,5 +1,6 @@
-import { createTask, deleteTask, getTasks, updateTask } from '@/services/taskService';
+import { createTask, deleteTask, updateTask } from '@/services/taskService';
 import { createTaskHistoryEntry, createTaskHistoryEntries, getTaskHistory } from '@/services/taskHistoryService';
+import { broadcastBoardEvent } from '@/services/boardRealtimeService';
 
 export const useBoardTaskActions = ({
   route,
@@ -62,19 +63,24 @@ export const useBoardTaskActions = ({
     });
 
     if (newTask) {
-      allTasks.value.push(newTask);
-      await createTaskHistoryEntry({
-        task_id: newTask.id,
-        workspace_id: workspaceId,
-        actor_user_id: userId,
-        action_type: 'task_created',
-        label: 'Задача создана',
-        previous_value: null,
-        next_value: newTask.title
-      });
+      if (!allTasks.value.some(t => t.id === newTask.id)) {
+        allTasks.value.push(newTask);
+      }
+
+      const historyPayload = [
+        {
+          task_id: newTask.id,
+          workspace_id: workspaceId,
+          actor_user_id: userId,
+          action_type: 'task_created',
+          label: 'Задача создана',
+          previous_value: null,
+          next_value: newTask.title
+        }
+      ];
 
       if (newTask.assignee_user_id) {
-        await createTaskHistoryEntry({
+        historyPayload.push({
           task_id: newTask.id,
           workspace_id: workspaceId,
           actor_user_id: userId,
@@ -83,6 +89,12 @@ export const useBoardTaskActions = ({
           previous_value: null,
           next_value: newTask.assignee_user_id
         });
+      }
+
+      const createdHistory = await createTaskHistoryEntries(historyPayload);
+      await broadcastBoardEvent(workspaceId, 'task:created', { task: newTask });
+      if (createdHistory.length) {
+        await broadcastBoardEvent(workspaceId, 'history:created', { entries: createdHistory });
       }
     }
 
@@ -194,15 +206,28 @@ export const useBoardTaskActions = ({
       });
     }
 
-    await createTaskHistoryEntries(historyEntries);
+    const createdHistory = await createTaskHistoryEntries(historyEntries);
 
-    if (selectedTask.value?.id === updatedTask.id) {
-      selectedTaskHistory.value = await getTaskHistory(updatedTask.id);
+    const taskIndex = allTasks.value.findIndex(t => t.id === updatedTask.id);
+    if (taskIndex !== -1) {
+      allTasks.value[taskIndex] = { ...allTasks.value[taskIndex], ...result };
+    } else {
+      allTasks.value.push(result);
     }
 
     const workspaceId = workspaceStore.activeWorkspaceId;
+    if (selectedTask.value?.id === updatedTask.id && !shouldClose) {
+      selectedTask.value = { ...selectedTask.value, ...result };
+      if (createdHistory.length) {
+        selectedTaskHistory.value = [...createdHistory, ...selectedTaskHistory.value];
+      }
+    }
+
     if (workspaceId) {
-      allTasks.value = await getTasks(workspaceId);
+      await broadcastBoardEvent(workspaceId, 'task:updated', { task: result });
+      if (createdHistory.length) {
+        await broadcastBoardEvent(workspaceId, 'history:created', { entries: createdHistory });
+      }
     }
 
     if (shouldClose) {
@@ -232,10 +257,10 @@ export const useBoardTaskActions = ({
 
     Object.assign(task, result);
     if (selectedTask.value?.id === taskId) {
-      selectedTask.value = { ...selectedTask.value, assignee_user_id: normalizedNext };
+      selectedTask.value = { ...selectedTask.value, ...result };
     }
 
-    await createTaskHistoryEntry({
+    const historyEntry = await createTaskHistoryEntry({
       task_id: taskId,
       workspace_id: workspaceId,
       actor_user_id: currentUserId,
@@ -245,8 +270,13 @@ export const useBoardTaskActions = ({
       next_value: normalizedNext
     });
 
-    if (selectedTask.value?.id === taskId) {
-      selectedTaskHistory.value = await getTaskHistory(taskId);
+    if (selectedTask.value?.id === taskId && historyEntry) {
+      selectedTaskHistory.value = [historyEntry, ...selectedTaskHistory.value];
+    }
+
+    await broadcastBoardEvent(workspaceId, 'task:updated', { task: result });
+    if (historyEntry) {
+      await broadcastBoardEvent(workspaceId, 'history:created', { entries: [historyEntry] });
     }
   };
 
@@ -264,13 +294,15 @@ export const useBoardTaskActions = ({
         status: selectedTask.value.status || 'В работе'
       },
       onConfirm: async () => {
-        const success = await deleteTask(selectedTask.value.id);
+        const deletedId = selectedTask.value.id;
+        const success = await deleteTask(deletedId);
         if (success) {
-          allTasks.value = allTasks.value.filter(t => t.id !== selectedTask.value.id);
+          allTasks.value = allTasks.value.filter(t => t.id !== deletedId);
           columns.value = columns.value.map(col => ({
             ...col,
-            tasks: col.tasks.filter(t => t.id !== selectedTask.value.id)
+            tasks: col.tasks.filter(t => t.id !== deletedId)
           }));
+          await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'task:deleted', { taskId: deletedId });
         }
         closeModal();
         showConfirmModal.value = false;
@@ -281,13 +313,15 @@ export const useBoardTaskActions = ({
   const performDeleteTask = async () => {
     if (!selectedTask.value) return;
 
-    const success = await deleteTask(selectedTask.value.id);
+    const deletedId = selectedTask.value.id;
+    const success = await deleteTask(deletedId);
     if (success) {
-      allTasks.value = allTasks.value.filter(t => t.id !== selectedTask.value.id);
+      allTasks.value = allTasks.value.filter(t => t.id !== deletedId);
       columns.value = columns.value.map(col => ({
         ...col,
-        tasks: col.tasks.filter(t => t.id !== selectedTask.value.id)
+        tasks: col.tasks.filter(t => t.id !== deletedId)
       }));
+      await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'task:deleted', { taskId: deletedId });
     }
     closeModal();
   };
@@ -316,6 +350,7 @@ export const useBoardTaskActions = ({
             ...col,
             tasks: col.tasks.filter(t => t.id !== taskId)
           }));
+          await broadcastBoardEvent(workspaceStore.activeWorkspaceId, 'task:deleted', { taskId });
         }
         showConfirmModal.value = false;
       }

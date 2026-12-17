@@ -309,6 +309,35 @@ function printOutput(data, asJson, formatter) {
   console.log(formatter(data))
 }
 
+async function publishBoardEvents(supabase, workspaceId, events) {
+  if (!workspaceId || !events.length) return
+  const channel = supabase.channel(`board-live:${workspaceId}`)
+
+  try {
+    const subscribed = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 2500)
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          clearTimeout(timer)
+          resolve(true)
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          clearTimeout(timer)
+          resolve(false)
+        }
+      })
+    })
+
+    if (subscribed) {
+      for (const payload of events) {
+        await channel.send({ type: 'broadcast', event: 'board-event', payload })
+      }
+    }
+  } finally {
+    await supabase.removeChannel(channel)
+    await supabase.realtime.disconnect()
+  }
+}
+
 function printHelp() {
   console.log(`Управление задачами доски для ИИ-агента (через аккаунт из .env)
 
@@ -318,6 +347,7 @@ function printHelp() {
   npm run task -- create --title "Название" [--description "..."] [--status "К выполнению|В работе|На проверке|Готово"] [--priority "Низкий|Средний|Высокий|Критический"] [--assignee <name|email|id>] [--deadline YYYY-MM-DD] [--tags bug,frontend] [--workspace <id|name>] [--json]
   npm run task -- status <task_id> "<новый статус>" [--workspace <id|name>] [--json]
   npm run task -- assign <task_id> <name|email|id|none> [--workspace <id|name>] [--json]
+  npm run task -- delete <task_id> [--workspace <id|name>] [--json]
 
 Алиасы статусов: todo, in_progress, review, done.
 Алиасы приоритетов: low, medium, high, critical.`)
@@ -475,7 +505,16 @@ export async function runCli(argv) {
         next_value: created.assignee_user_id
       })
     }
-    await supabase.from('task_history').insert(historyEntries)
+    const { data: createdHistory } = await supabase
+      .from('task_history')
+      .insert(historyEntries)
+      .select()
+
+    const wsEvents = [{ type: 'task:created', task: created }]
+    if (createdHistory?.length) {
+      wsEvents.push({ type: 'history:created', entries: createdHistory })
+    }
+    await publishBoardEvents(supabase, workspace.id, wsEvents)
 
     printOutput(created, asJson, (t) =>
       `Создана задача [${t.id}] "${t.title}" | статус: ${t.status} | приоритет: ${t.priority} | исполнитель: ${memberName(t.assignee_user_id)}`
@@ -527,9 +566,17 @@ export async function runCli(argv) {
         next_value: nextColumnId == null ? null : String(nextColumnId)
       })
     }
+    const wsEvents = [{ type: 'task:updated', task: updated }]
     if (historyEntries.length) {
-      await supabase.from('task_history').insert(historyEntries)
+      const { data: createdHistory } = await supabase
+        .from('task_history')
+        .insert(historyEntries)
+        .select()
+      if (createdHistory?.length) {
+        wsEvents.push({ type: 'history:created', entries: createdHistory })
+      }
     }
+    await publishBoardEvents(supabase, workspace.id, wsEvents)
 
     printOutput(updated, asJson, (t) =>
       `Статус задачи [${t.id}] "${t.title}" изменён: ${task.status} → ${t.status}`
@@ -557,8 +604,9 @@ export async function runCli(argv) {
 
     if (error) throw formatSupabaseError('назначения исполнителя', error)
 
+    const wsEvents = [{ type: 'task:updated', task: updated }]
     if ((task.assignee_user_id || null) !== nextAssigneeId) {
-      await supabase.from('task_history').insert([{
+      const { data: createdHistory } = await supabase.from('task_history').insert([{
         task_id: task.id,
         workspace_id: workspace.id,
         actor_user_id: user.id,
@@ -566,11 +614,33 @@ export async function runCli(argv) {
         label: 'Исполнитель',
         previous_value: task.assignee_user_id || null,
         next_value: nextAssigneeId
-      }])
+      }]).select()
+      if (createdHistory?.length) {
+        wsEvents.push({ type: 'history:created', entries: createdHistory })
+      }
     }
+    await publishBoardEvents(supabase, workspace.id, wsEvents)
 
     printOutput(updated, asJson, (t) =>
       `Исполнитель задачи [${t.id}] "${t.title}": ${memberName(task.assignee_user_id)} → ${memberName(t.assignee_user_id)}`
+    )
+    return
+  }
+
+  if (command === 'delete') {
+    const taskId = flags.id || positional[0]
+    if (!taskId) {
+      throw new Error('Использование: npm run task -- delete <task_id>')
+    }
+
+    const task = await resolveTask(supabase, workspace.id, taskId)
+    const { error } = await supabase.from('tasks').delete().eq('id', task.id)
+    if (error) throw formatSupabaseError('удаления задачи', error)
+
+    await publishBoardEvents(supabase, workspace.id, [{ type: 'task:deleted', taskId: task.id }])
+
+    printOutput({ deleted: true, id: task.id, title: task.title }, asJson, (t) =>
+      `Удалена задача [${t.id}] "${t.title}"`
     )
     return
   }
@@ -580,8 +650,10 @@ export async function runCli(argv) {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 if (isMain) {
-  runCli(process.argv.slice(2)).catch((err) => {
-    console.error(err.message || err)
-    process.exit(1)
-  })
+  runCli(process.argv.slice(2))
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error(err.message || err)
+      process.exit(1)
+    })
 }
