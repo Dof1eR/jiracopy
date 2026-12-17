@@ -44,7 +44,7 @@ npm run build
 ### Настройка
 
 1. Зарегистрируйте отдельный аккаунт для агента и добавьте его в нужный workspace (рекомендуется роль `admin`, чтобы он мог создавать задачи, либо выдайте `INSERT` на `tasks` для `member` в Supabase RLS).
-2. Скопируйте `.env.example` в `.env` и заполните `AGENT_EMAIL`, `AGENT_PASSWORD` (и при желании `AGENT_WORKSPACE`).
+2. Скопируйте `.env-example` в `.env` и заполните `AGENT_EMAIL`, `AGENT_PASSWORD` (и при желании `AGENT_WORKSPACE`).
 
 ### Команды
 

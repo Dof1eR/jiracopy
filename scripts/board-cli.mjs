@@ -189,7 +189,7 @@ async function createAuthedClient() {
 
   if (!email || !password) {
     throw new Error(
-      'Не заданы AGENT_EMAIL и AGENT_PASSWORD. Скопируйте .env.example в .env и заполните учётные данные аккаунта агента.'
+      'Не заданы AGENT_EMAIL и AGENT_PASSWORD. Скопируйте .env-example в .env и заполните учётные данные аккаунта агента.'
     )
   }
 
