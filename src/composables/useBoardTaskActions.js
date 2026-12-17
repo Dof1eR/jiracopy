@@ -1,0 +1,297 @@
+import { createTask, deleteTask, getTasks, updateTask } from '@/services/taskService';
+import { createTaskHistoryEntry, createTaskHistoryEntries, getTaskHistory } from '@/services/taskHistoryService';
+
+export const useBoardTaskActions = ({
+  route,
+  router,
+  authStore,
+  workspaceStore,
+  columns,
+  allTasks,
+  loading,
+  selectedTask,
+  selectedTaskHistory,
+  selectedColumnId,
+  isModalOpen,
+  activeWorkspaceRole,
+  canCreateTask,
+  canDeleteTask,
+  canOpenTask,
+  showConfirm,
+  showConfirmModal
+}) => {
+  const openTaskById = async (taskId) => {
+    if (!taskId) return;
+
+    if (loading.value || allTasks.value.length === 0) {
+      console.log('Waiting for data to load...');
+      setTimeout(() => openTaskById(taskId), 500);
+      return;
+    }
+
+    const task = allTasks.value.find(t => String(t.id) === String(taskId));
+
+    if (task) {
+      selectedTask.value = { ...task };
+      try {
+        selectedTaskHistory.value = await getTaskHistory(task.id);
+      } catch (error) {
+        console.error('Failed to load task history:', error);
+        selectedTaskHistory.value = [];
+      }
+      isModalOpen.value = true;
+    }
+  };
+
+  const addTask = async (task) => {
+    const userId = authStore.user?.id;
+    const workspaceId = workspaceStore.activeWorkspaceId;
+    if (!canCreateTask.value || !userId || !workspaceId) return;
+
+    const newTask = await createTask({
+      ...task,
+      user_id: userId,
+      workspace_id: workspaceId,
+      column_id: selectedColumnId.value,
+      assignee_user_id: task.assignee_user_id || null,
+      deadline: task.deadline || null,
+      tags: task.tags || [],
+      subtasks: task.subtasks || [],
+      comments: task.comments || []
+    });
+
+    if (newTask) {
+      allTasks.value.push(newTask);
+      await createTaskHistoryEntry({
+        task_id: newTask.id,
+        workspace_id: workspaceId,
+        actor_user_id: userId,
+        action_type: 'task_created',
+        label: 'Задача создана',
+        previous_value: null,
+        next_value: newTask.title
+      });
+
+      if (newTask.assignee_user_id) {
+        await createTaskHistoryEntry({
+          task_id: newTask.id,
+          workspace_id: workspaceId,
+          actor_user_id: userId,
+          action_type: 'task_assignee_changed',
+          label: 'Исполнитель',
+          previous_value: null,
+          next_value: newTask.assignee_user_id
+        });
+      }
+    }
+
+    isModalOpen.value = false;
+    selectedColumnId.value = null;
+  };
+
+  const openAddTaskModal = (columnId) => {
+    if (!canCreateTask.value) return;
+    selectedColumnId.value = columnId;
+    selectedTask.value = null;
+    isModalOpen.value = true;
+  };
+
+  const openTask = async (task) => {
+    if (!canOpenTask(task)) return;
+    selectedTask.value = { ...task };
+    selectedTaskHistory.value = await getTaskHistory(task.id);
+    isModalOpen.value = true;
+    router.push(`/task/${task.id}`);
+  };
+
+  const closeModal = () => {
+    isModalOpen.value = false;
+    selectedTask.value = null;
+    selectedTaskHistory.value = [];
+    selectedColumnId.value = null;
+
+    if (route.params.taskId) {
+      router.push({ name: 'board' });
+    }
+  };
+
+  const updateTaskLocal = async (updatedTask, shouldClose = true) => {
+    const col = columns.value.find(c => c.title === updatedTask._columnName)
+      || columns.value.find(c => c.id === updatedTask.column_id);
+
+    const previousTask = allTasks.value.find(task => task.id === updatedTask.id) || selectedTask.value || {};
+    const nextColumnId = col?.id ?? updatedTask.column_id;
+    const nextComments = updatedTask.comments || [];
+
+    const currentUserId = authStore.user?.id;
+    const isMember = activeWorkspaceRole.value === 'member';
+
+    const baseUpdates = {
+      status: updatedTask.status,
+      column_id: nextColumnId,
+      comments: nextComments
+    };
+
+    const fullUpdates = {
+      title: updatedTask.title,
+      description: updatedTask.description,
+      priority: updatedTask.priority,
+      status: updatedTask.status,
+      release_ver: updatedTask.release_ver,
+      assignee_user_id: updatedTask.assignee_user_id || null,
+      deadline: updatedTask.deadline || null,
+      tags: updatedTask.tags || [],
+      column_id: nextColumnId,
+      subtasks: updatedTask.subtasks || [],
+      comments: nextComments,
+      task_order: updatedTask.task_order
+    };
+
+    const payload = isMember ? baseUpdates : fullUpdates;
+    const result = await updateTask(updatedTask.id, payload);
+    if (!result) return;
+
+    const historyEntries = [];
+    const pushHistory = (actionType, label, previousValue, nextValue) => {
+      if (previousValue === nextValue) return;
+      historyEntries.push({
+        task_id: updatedTask.id,
+        workspace_id: workspaceStore.activeWorkspaceId,
+        actor_user_id: currentUserId,
+        action_type: actionType,
+        label,
+        previous_value: previousValue == null ? null : String(previousValue),
+        next_value: nextValue == null ? null : String(nextValue)
+      });
+    };
+
+    if (!isMember) {
+      pushHistory('task_title_changed', 'Название', previousTask.title, updatedTask.title);
+      pushHistory('task_description_changed', 'Описание', previousTask.description, updatedTask.description);
+      pushHistory('task_priority_changed', 'Приоритет', previousTask.priority, updatedTask.priority);
+      pushHistory('task_release_changed', 'Версия релиза', previousTask.release_ver, updatedTask.release_ver);
+      pushHistory('task_assignee_changed', 'Исполнитель', previousTask.assignee_user_id, updatedTask.assignee_user_id || null);
+      pushHistory('task_deadline_changed', 'Дедлайн', previousTask.deadline, updatedTask.deadline || null);
+      pushHistory('task_tags_changed', 'Теги', JSON.stringify(previousTask.tags || []), JSON.stringify(updatedTask.tags || []));
+    }
+
+    pushHistory('task_status_changed', 'Статус', previousTask.status, updatedTask.status);
+    pushHistory('task_column_changed', 'Колонка', previousTask.column_id, nextColumnId);
+
+    const previousComments = Array.isArray(previousTask.comments) ? previousTask.comments : [];
+    const latestComment = nextComments.find(comment => !previousComments.some(prev => prev.id === comment.id));
+    if (latestComment) {
+      historyEntries.push({
+        task_id: updatedTask.id,
+        workspace_id: workspaceStore.activeWorkspaceId,
+        actor_user_id: currentUserId,
+        action_type: 'task_comment_added',
+        label: 'Комментарий',
+        previous_value: null,
+        next_value: latestComment.text
+      });
+    }
+
+    await createTaskHistoryEntries(historyEntries);
+
+    if (selectedTask.value?.id === updatedTask.id) {
+      selectedTaskHistory.value = await getTaskHistory(updatedTask.id);
+    }
+
+    const workspaceId = workspaceStore.activeWorkspaceId;
+    if (workspaceId) {
+      allTasks.value = await getTasks(workspaceId, {
+        currentUserRole: activeWorkspaceRole.value,
+        currentUserId
+      });
+    }
+
+    if (shouldClose) {
+      closeModal();
+    }
+  };
+
+  const showDeleteTaskConfirm = () => {
+    if (!selectedTask.value) return;
+
+    showConfirm({
+      title: 'Удалить задачу?',
+      message: 'Это действие нельзя отменить. Задача будет безвозвратно удалена.',
+      confirmText: 'Удалить',
+      cancelText: 'Отмена',
+      details: {
+        id: `${String(selectedTask.value.id).slice(-3)}`,
+        title: selectedTask.value.title,
+        status: selectedTask.value.status || 'В работе'
+      },
+      onConfirm: async () => {
+        const success = await deleteTask(selectedTask.value.id);
+        if (success) {
+          allTasks.value = allTasks.value.filter(t => t.id !== selectedTask.value.id);
+          columns.value = columns.value.map(col => ({
+            ...col,
+            tasks: col.tasks.filter(t => t.id !== selectedTask.value.id)
+          }));
+        }
+        closeModal();
+        showConfirmModal.value = false;
+      }
+    });
+  };
+
+  const performDeleteTask = async () => {
+    if (!selectedTask.value) return;
+
+    const success = await deleteTask(selectedTask.value.id);
+    if (success) {
+      allTasks.value = allTasks.value.filter(t => t.id !== selectedTask.value.id);
+      columns.value = columns.value.map(col => ({
+        ...col,
+        tasks: col.tasks.filter(t => t.id !== selectedTask.value.id)
+      }));
+    }
+    closeModal();
+  };
+
+  const deleteTaskFromBoard = async (taskId) => {
+    if (!canDeleteTask.value) return;
+
+    const task = allTasks.value.find(t => t.id === taskId);
+    if (!task) return;
+
+    showConfirm({
+      title: 'Удалить задачу?',
+      message: 'Это действие нельзя отменить. Задача будет безвозвратно удалена.',
+      confirmText: 'Удалить',
+      cancelText: 'Отмена',
+      details: {
+        id: `${String(task.id).slice(-3)}`,
+        title: task.title,
+        status: task.status || 'В работе'
+      },
+      onConfirm: async () => {
+        const success = await deleteTask(taskId);
+        if (success) {
+          allTasks.value = allTasks.value.filter(t => t.id !== taskId);
+          columns.value = columns.value.map(col => ({
+            ...col,
+            tasks: col.tasks.filter(t => t.id !== taskId)
+          }));
+        }
+        showConfirmModal.value = false;
+      }
+    });
+  };
+
+  return {
+    openTaskById,
+    addTask,
+    openAddTaskModal,
+    openTask,
+    closeModal,
+    updateTaskLocal,
+    showDeleteTaskConfirm,
+    performDeleteTask,
+    deleteTaskFromBoard
+  };
+};
