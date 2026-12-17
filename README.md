@@ -36,3 +36,24 @@ npm run dev
 ```sh
 npm run build
 ```
+
+## CLI для ИИ-агента (`npm run task`)
+
+Позволяет ИИ-агенту (или разработчику из терминала) создавать задачи, менять их статус/колонку и назначать исполнителей через аккаунт участника workspace.
+
+### Настройка
+
+1. Зарегистрируйте отдельный аккаунт для агента и добавьте его в нужный workspace (рекомендуется роль `admin`, чтобы он мог создавать задачи, либо выдайте `INSERT` на `tasks` для `member` в Supabase RLS).
+2. Скопируйте `.env.example` в `.env` и заполните `AGENT_EMAIL`, `AGENT_PASSWORD` (и при желании `AGENT_WORKSPACE`).
+
+### Команды
+
+```sh
+npm run task -- workspaces
+npm run task -- list --json
+npm run task -- create --title "Починить форму входа" --status "В работе" --priority "Высокий" --assignee "Иван"
+npm run task -- status <task_id> "На проверке"
+npm run task -- assign <task_id> "Анна"
+```
+
+Поддерживаются алиасы статусов (`todo`, `in_progress`, `review`, `done`) и приоритетов (`low`, `medium`, `high`, `critical`), а также флаг `--json`.
